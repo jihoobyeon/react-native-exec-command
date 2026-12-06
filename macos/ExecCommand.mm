@@ -24,13 +24,18 @@ static NSString *ShellQuote(NSString *value)
 	}
 
 	NSString *shellCommand;
-	if (command.length == 0) {
-		shellCommand = [NSString stringWithFormat:@"cd %@", ShellQuote(cwd)];
+	BOOL shouldClose = command.length > 0; // cd만 하는 경우는 창을 남김
+	
+	NSString *doneFile = [NSTemporaryDirectory()
+  stringByAppendingPathComponent:
+    [NSString stringWithFormat:@"exec-%@.code", [[NSUUID UUID] UUIDString]]];
+	
+	if (shouldClose) {
+		shellCommand = [NSString stringWithFormat:@"cd %@ && %@; echo $? > %@",
+			ShellQuote(cwd), [parts componentsJoinedByString:@" "], ShellQuote(doneFile)];
 	} else {
-		// 기존 parts 조립 코드
-		shellCommand = [NSString stringWithFormat:@"cd %@ && %@",
-			ShellQuote(cwd), [parts componentsJoinedByString:@" "]];
-	}
+		shellCommand = [NSString stringWithFormat:@"cd %@", ShellQuote(cwd)];
+	} 
 			
 	NSString *escapedForAppleScript =
 		[[shellCommand stringByReplacingOccurrencesOfString:@"\\"
@@ -38,22 +43,31 @@ static NSString *ShellQuote(NSString *value)
 			stringByReplacingOccurrencesOfString:@"\""
 																withString:@"\\\""];
 
-	BOOL shouldClose = command.length > 0; // cd만 하는 경우는 창을 남김
-
 	NSString *script;
 	if (shouldClose) {
 		script = [NSString stringWithFormat:
-			@"tell application \"Terminal\"\n"
-			 "activate\n"
-			 "set theTab to do script \"%@\"\n"
-			 "set theWindow to first window whose tabs contains theTab\n"
-			 "delay 0.5\n"
-			 "repeat while (busy of theTab)\n"
-			 "delay 0.5\n"
+			@"set doneFile to \"%@\"\n"
+			 "tell application \"Terminal\"\n"
+			 "  activate\n"
+			 "  set theTab to do script \"%@\"\n"
+			 "  set theWindow to first window whose tabs contains theTab\n"
+			 "end tell\n"
+			 "repeat\n"
+			 "  if (do shell script \"test -f \" & quoted form of doneFile & \" && echo 1 || echo 0\") is \"1\" then exit repeat\n"
+			 "  try\n"
+			 "    tell application \"Terminal\" to get id of theWindow\n"
+			 "  on error\n"
+			 "    return\n"   // 사용자가 창을 먼저 닫으면 종료
+			 "  end try\n"
+			 "  delay 0.3\n"
 			 "end repeat\n"
-			 "close theWindow\n"
-			 "end tell",
-			escapedForAppleScript];
+			 "set exitCode to do shell script \"cat \" & quoted form of doneFile & \"; rm -f \" & quoted form of doneFile\n"
+			 "if exitCode is \"0\" then\n"
+			 "  try\n"
+			 "    tell application \"Terminal\" to close theWindow\n"
+			 "  end try\n"
+			 "end if",
+			doneFile, escapedForAppleScript];
 	} else {
 		script = [NSString stringWithFormat:
 			@"tell application \"Terminal\"\n"
