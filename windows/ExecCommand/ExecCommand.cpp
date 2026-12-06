@@ -207,20 +207,35 @@ namespace
     return result;
   }
 
-  void RunVisible(
+  void RunCommand(
     const std::wstring& cwd,
     const std::wstring& command,
     const std::vector<std::wstring>& args)
   {
-    std::wstring commandLine = BuildCmdCommand(command, args);
+    // command가 비어 있으면 cwd에서 터미널만 열고 창을 남김
+    const bool openOnly = command.empty();
 
-    // cmd.exe command:
-    // cmd.exe /D /V:OFF /S /C "command arguments"
-    std::wstring shellCommand =
-      L"\"" + commandLine + L"\"";
+    std::wstring fullCommandLine;
 
-    std::wstring fullCommandLine =
-      L"cmd.exe /D /V:OFF /S /C " + shellCommand;
+    if (openOnly)
+    {
+      // /K: 명령 없이 셸을 유지
+      fullCommandLine = L"cmd.exe /D /K";
+    }
+    else
+    {
+      std::wstring commandLine = BuildCmdCommand(command, args);
+
+      // 성공하면 그대로 종료(창 닫힘).
+      // 실패하면 메시지를 보여 주고 키 입력을 기다린 뒤 종료.
+      std::wstring onFailure =
+        L" || (echo. & echo Command failed. Press any key to close this window. "
+        L"& pause >nul & exit /b 1)";
+
+      // cmd.exe /D /V:OFF /S /C "command arguments || (...)"
+      fullCommandLine =
+        L"cmd.exe /D /V:OFF /S /C \"" + commandLine + onFailure + L"\"";
+    }
 
     STARTUPINFOW startupInfo{};
     startupInfo.cb = sizeof(STARTUPINFOW);
@@ -258,8 +273,15 @@ namespace
       );
     }
 
-    // cmd.exe exits after /C finishes.
-    // Its console window closes automatically.
+    if (openOnly)
+    {
+      // 창을 열어 둔 채 기다리지 않고 바로 반환
+      CloseHandle(processInfo.hThread);
+      CloseHandle(processInfo.hProcess);
+      return;
+    }
+
+    // /C 가 끝나면 cmd.exe가 종료되고 콘솔 창도 자동으로 닫힘
     WaitForSingleObject(
       processInfo.hProcess,
       INFINITE
@@ -316,7 +338,7 @@ namespace winrt::ExecCommand
             wideArgs.push_back(ToWide(arg));
           }
 
-          RunVisible(
+          RunCommand(
             wideCwd,
             wideCommand,
             wideArgs
