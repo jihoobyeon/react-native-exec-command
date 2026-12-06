@@ -19,8 +19,9 @@ npx pod-install macos
 
 
 `exec` function gets three arguments:\
-first one is string of absolute path which the terminal(Windows: cmd, macOS: zsh) would open.\
-second string is the command. and last, optional array of string is arguments for the command.
+first one is string of absolute path which the terminal(Windows: cmd, macOS: zsh) would run.\
+second string is the command. if you insert an empty string, just a terminal window would open.\
+and last, optional array of string is arguments for the command.
 ```js
 import exec from 'react-native-exec-command';
 
